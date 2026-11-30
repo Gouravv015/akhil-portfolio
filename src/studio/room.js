@@ -9,9 +9,19 @@ export const WIN = { x: -2.47, z0: -2.05, z1: -0.15, y0: 0.85, y1: 2.45 }; // op
 export const DESK = { x0: -0.75, x1: 1.5, z0: -2.36, z1: -1.64, top: 0.76 };
 
 export function buildRoom(scene) {
-  const plaster = T.plaster(), planks = T.floorPlanks(), wood = T.walnut(), rugT = T.rug();
-  const wallMat = new THREE.MeshStandardMaterial({ map: plaster.map, bumpMap: plaster.bump, bumpScale: 1.2, roughness: 0.92, color: '#ffffff' });
-  const floorMat = new THREE.MeshStandardMaterial({ map: planks.map, bumpMap: planks.bump, bumpScale: 0.6, roughness: 0.62 });
+  const wood = T.walnut(), rugT = T.rug();
+  // photo-scanned surfaces (Poly Haven, CC0): laminate floor, painted wall tinted sage green
+  const tl = new THREE.TextureLoader(), A = 'studio/assets/tex/';
+  const pbr = (id, rx, ry) => {
+    const [map, normalMap, roughnessMap] = ['diff', 'nor', 'rough'].map((k) => {
+      const t = tl.load(A + id + '_' + k + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 8;
+      if (k === 'diff') t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    });
+    return { map, normalMap, roughnessMap };
+  };
+  const wallMat = new THREE.MeshStandardMaterial({ ...pbr('beige_wall_001', 2.5, 1.4), color: '#8fa894', normalScale: new THREE.Vector2(1.4, 1.4) });
+  const floorMat = new THREE.MeshStandardMaterial({ ...pbr('laminate_floor_02', 2.2, 2.4), color: '#d9c7b4' });
   const woodMat = new THREE.MeshStandardMaterial({ map: wood.map, bumpMap: wood.bump, bumpScale: 0.4, roughness: 0.48 });
   const frameMat = new THREE.MeshStandardMaterial({ color: '#2a1d15', roughness: 0.55 });
   const ceilMat = new THREE.MeshStandardMaterial({ color: '#1d221e', roughness: 1 });
@@ -62,44 +72,16 @@ export function buildRoom(scene) {
   box(0.46, 0.6, dd - 0.06, woodMat, d.x1 - 0.3, 0.42, dz);
   for (let i = 0; i < 3; i++) box(0.42, 0.17, 0.01, woodMat, d.x1 - 0.3, 0.2 + i * 0.19, d.z1 - 0.02);
 
-  // sideboard on the right with books, a vase of dry branches and the mushroom lamp
-  const sb = { x: 2.3, z: -2.15, w: 1.2, d: 0.42, h: 0.78 };
-  box(sb.w, sb.h, sb.d, woodMat, sb.x, sb.h / 2, sb.z);
-  const spines = ['#6b2f24', '#c8b79a', '#2f4250', '#7a5a2a', '#3b4a3a', '#8c3b2e'];
-  let bx = sb.x - 0.55;
-  for (let i = 0; i < 6; i++) { const w = 0.035 + Math.random() * 0.025, hh = 0.2 + Math.random() * 0.08; box(w, hh, 0.17, new THREE.MeshStandardMaterial({ color: spines[i], roughness: 0.8 }), bx, sb.h + hh / 2, sb.z + 0.02); bx += w + 0.004; }
-  for (let i = 0; i < 3; i++) box(0.24, 0.035, 0.17, new THREE.MeshStandardMaterial({ color: spines[(i + 2) % 6], roughness: 0.8 }), sb.x + 0.5, sb.h + 0.018 + i * 0.036, sb.z + 0.05);
-  const vase = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.05, 0.01], [0.065, 0.08], [0.04, 0.16], [0.03, 0.2], [0.035, 0.22]].map(([r, y]) => new THREE.Vector2(r, y)), 24),
-    new THREE.MeshStandardMaterial({ color: '#4a3a2c', roughness: 0.35 }));
-  vase.position.set(sb.x - 0.12, sb.h, sb.z); vase.castShadow = true; scene.add(vase);
-  const twigMat = new THREE.MeshStandardMaterial({ color: '#7a5532', roughness: 0.9 });
-  for (let i = 0; i < 9; i++) {
-    const a = Math.random() * 6.28, len = 0.35 + Math.random() * 0.3;
-    const pts = [new THREE.Vector3(0, 0.2, 0), new THREE.Vector3(Math.cos(a) * 0.06, 0.2 + len * 0.5, Math.sin(a) * 0.06), new THREE.Vector3(Math.cos(a) * 0.16, 0.2 + len, Math.sin(a) * 0.16)];
-    const twig = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.004, 4), twigMat);
-    twig.position.copy(vase.position); twig.castShadow = true; scene.add(twig);
-    for (let k = 0; k < 6; k++) { // little dried buds
-      const bud = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshStandardMaterial({ color: '#b0703a', roughness: 0.8 }));
-      bud.position.copy(new THREE.CatmullRomCurve3(pts).getPoint(0.4 + k * 0.1)).add(vase.position); scene.add(bud);
-    }
-  }
-
-  // mushroom lamp: lathed dome over a ceramic stem; the dome glows, a point light fills the corner
-  const shadeMat = new THREE.MeshStandardMaterial({ color: '#f3dcc0', emissive: '#ffb066', emissiveIntensity: 1, roughness: 0.4, side: THREE.DoubleSide });
-  const dome = new THREE.Mesh(new THREE.LatheGeometry([[0.0, 0.16], [0.07, 0.155], [0.12, 0.13], [0.145, 0.09], [0.15, 0.07], [0.0, 0.07]].map(([r, y]) => new THREE.Vector2(r, y)), 40), shadeMat);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.08, 24), new THREE.MeshStandardMaterial({ color: '#e8dccb', roughness: 0.35, emissive: '#ffb066', emissiveIntensity: 0.2 }));
-  stem.position.y = 0.04;
-  const lamp = new THREE.Group(); lamp.add(dome, stem);
-  lamp.position.set(sb.x + 0.38, sb.h, sb.z - 0.02); lamp.scale.setScalar(1.25);
-  scene.add(lamp);
+  // the desk lamp's bulb: a glowing bead, a warm point light and a soft halo. models.js moves it into the lamp head.
+  const shadeMat = new THREE.MeshStandardMaterial({ color: '#fff1dc', emissive: '#ffb066', emissiveIntensity: 1 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 12), shadeMat);
   const lampLight = new THREE.PointLight('#ffad62', 3, 6, 1.8);
-  lampLight.position.set(lamp.position.x, sb.h + 0.07, lamp.position.z + 0.05);
-  scene.add(lampLight);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialGlow(), color: '#ffb36b', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  glow.position.set(lamp.position.x, sb.h + 0.13, lamp.position.z + 0.02); glow.scale.setScalar(0.9);
-  scene.add(glow);
+  glow.scale.setScalar(0.5);
+  const lampRig = new THREE.Group(); lampRig.add(bulb, lampLight, glow);
+  scene.add(lampRig);
 
-  return { floor, rug, deskTop, lamp: { light: lampLight, shade: shadeMat, glow }, sideboard: sb, woodMat };
+  return { floor, rug, deskTop, lamp: { light: lampLight, shade: shadeMat, glow, rig: lampRig }, woodMat };
 }
 
 export function radialGlow() {

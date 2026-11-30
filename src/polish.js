@@ -153,15 +153,24 @@ function marquee(reduced, lenis) {
 function cursor() {
   const c = document.createElement('div');
   c.className = 'cursor';
-  c.innerHTML = '<span></span>';
+  // the same selection frame the hero letters get (techText): corner handles, a readout, blinking specks
+  c.innerHTML = '<div class="cf"><span></span><i></i><i></i><i></i><i></i><b></b>' + '<s></s>'.repeat(6) + '</div>';
   document.body.append(c);
   document.documentElement.classList.add('has-cursor');
-  const label = c.firstChild;
+  const label = c.querySelector('span'), readout = c.querySelector('b'), specks = [...c.querySelectorAll('s')];
+  const scatter = () => specks.forEach((s) => { // just around the frame, like techText's
+    const side = Math.random() < 0.5;
+    s.style.left = `${side ? Math.random() * 100 : Math.random() < 0.5 ? -40 : 125}%`;
+    s.style.top = `${side ? (Math.random() < 0.5 ? -40 : 125) : Math.random() * 100}%`;
+    s.style.animationDelay = `${-Math.random() * 1.4}s`;
+  });
+  scatter();
   const x = gsap.quickTo(c, 'x', { duration: 0.18, ease: 'power3' });
   const y = gsap.quickTo(c, 'y', { duration: 0.18, ease: 'power3' });
   let idle;
   addEventListener('pointermove', (e) => {
     x(e.clientX); y(e.clientY);
+    readout.textContent = `X ${Math.round(e.clientX)} Y ${Math.round(e.clientY)}`;
     c.classList.add('on');
     c.classList.remove('idle');
     clearTimeout(idle);
@@ -170,7 +179,9 @@ function cursor() {
   document.documentElement.addEventListener('pointerleave', () => c.classList.remove('on'));
   document.addEventListener('pointerover', (e) => {
     const t = e.target.closest('[data-cursor], a, button, input');
-    c.dataset.state = !t ? '' : t.matches('input') ? 'text' : t.dataset.cursor ? 'label' : 'link';
+    const state = !t ? '' : t.matches('input') ? 'text' : t.dataset.cursor ? 'label' : 'link';
+    if (state !== c.dataset.state) scatter();
+    c.dataset.state = state;
     label.textContent = t?.dataset.cursor || '';
   });
 }

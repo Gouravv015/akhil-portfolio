@@ -1,11 +1,13 @@
-// Studio Glass: a real Three.js room (procedural, no image files) behind refractive glass controls.
+// Akhil's portfolio as a 3D studio: a real Three.js room (CC0 scanned models) behind refractive glass UI.
+// Clicking the monitor, books or camera flies the camera there and opens Work, About or Contact.
 import * as THREE from 'three';
 import gsap from 'gsap';
 import './studio.css';
 import { createWorld } from './studio/world.js';
 import { selfCheck as rainCheck } from './studio/rain.js';
+import { SECTIONS } from './studio/sections.js';
 
-const MAX_CARDS = 8;
+const MAX_CARDS = 14;
 const canvas = document.querySelector('.room');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -16,14 +18,18 @@ const pass = (mat) => { const sc = new THREE.Scene(); sc.add(new THREE.Mesh(quad
 if (import.meta.env.DEV) rainCheck();
 
 const world = createWorld(renderer);
-requestAnimationFrame(() => document.body.classList.add('ready'));
+// the room fades in once the models are in; until then a quiet progress line
+const loader = Object.assign(document.createElement('p'), { className: 'loader', textContent: 'Setting up the studio…' });
+document.body.append(loader);
+world.onProgress = (p) => { loader.textContent = `Setting up the studio… ${Math.round(p * 100)}%`; };
+world.ready.catch((e) => { console.error(e); }).finally(() => { document.body.classList.add('ready'); setTimeout(() => loader.remove(), 1200); });
 
 // ---------- presets: where the sun/moon sits, light colours and levels, screen, rain, dust in the air ----------
 const C = (h) => new THREE.Color(h);
 const PRESETS = {
   morning:   { sunEl: 0.42, sunAz: 0.35, sunI: 7,   sunC: C('#ffdcae'), skyC: C('#b9c9bb'), groundC: C('#3a2618'), amb: 0.55, skyTint: C('#fff4e4'), skyI: 1.0,  lamp: 0.35, scr: 1.0, scrC: C('#e4ecff'), rain: 0, scatter: 1.0, wall: 'day' },
   afternoon: { sunEl: 0.85, sunAz: 0.05, sunI: 9,   sunC: C('#fff6e8'), skyC: C('#d4e2d8'), groundC: C('#4a3220'), amb: 0.8,  skyTint: C('#ffffff'), skyI: 1.25, lamp: 0.0,  scr: 1.0, scrC: C('#eef3ff'), rain: 0, scatter: 0.8, wall: 'day' },
-  sunset:    { sunEl: 0.14, sunAz: 0.55, sunI: 6.5, sunC: C('#ff8c46'), skyC: C('#c79a7a'), groundC: C('#3a2014'), amb: 0.35, skyTint: C('#ffb98a'), skyI: 0.95, lamp: 1.6,  scr: 0.9, scrC: C('#ffd2b4'), rain: 0, scatter: 1.4, wall: 'sunset' },
+  sunset:    { sunEl: 0.24, sunAz: 0.5,  sunI: 8,   sunC: C('#ff7a32'), skyC: C('#6e6488'), groundC: C('#2a1812'), amb: 0.22, skyTint: C('#ffa878'), skyI: 0.9,  lamp: 1.4,  scr: 0.9, scrC: C('#ffd2b4'), rain: 0, scatter: 0.45, wall: 'sunset' },
   storm:     { sunEl: 0.6,  sunAz: 0.2,  sunI: 0.5, sunC: C('#9fb2c8'), skyC: C('#7f93a3'), groundC: C('#1d2226'), amb: 0.32, skyTint: C('#8796a4'), skyI: 0.55,  lamp: 1.5,  scr: 0.8, scrC: C('#a9c0ff'), rain: 1, scatter: 0.12, wall: 'storm' },
   night:     { sunEl: 0.55, sunAz: 0.4,  sunI: 0.9, sunC: C('#7f9cff'), skyC: C('#2b3a6e'), groundC: C('#0c0d14'), amb: 0.1,  skyTint: C('#3c55a8'), skyI: 0.28, lamp: 2.4,  scr: 0.85, scrC: C('#6f8fff'), rain: 0, scatter: 0.35, wall: 'night' },
 };
@@ -59,7 +65,7 @@ const glassMat = new THREE.ShaderMaterial({
     uRects: { value: Array.from({ length: MAX_CARDS }, () => new THREE.Vector4()) },
     uSel: { value: new Array(MAX_CARDS).fill(0) },
     uTime: { value: 0 }, uHov: { value: new Array(MAX_CARDS).fill(0) },
-    uPress: { value: Array.from({ length: MAX_CARDS }, () => new THREE.Vector4()) }, uCount: { value: 0 }, uRad: { value: 22 }, uAlpha: { value: 1 },
+    uPress: { value: Array.from({ length: MAX_CARDS }, () => new THREE.Vector4()) }, uCount: { value: 0 }, uRad: { value: 22 }, uA: { value: new Array(MAX_CARDS).fill(1) },
   },
   vertexShader: VERT,
   fragmentShader: /* glsl */`
@@ -68,7 +74,7 @@ const glassMat = new THREE.ShaderMaterial({
     uniform float uHov[${MAX_CARDS}];
     uniform vec4 uPress[${MAX_CARDS}]; // press point px (xy), hold 0..1, seconds since release (-1 while held)
     uniform float uTime;
-    uniform float uRad; uniform float uAlpha;
+    uniform float uRad; uniform float uA[${MAX_CARDS}];
     varying vec2 vUv;
     float sdRB(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     float hash(vec2 q){ return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
@@ -82,12 +88,13 @@ const glassMat = new THREE.ShaderMaterial({
       vec2 p = gl_FragCoord.xy;
       vec3 col = texture2D(tScene, vUv).rgb;
       float r = uRad * uDpr;
-      float best = 1e5; vec4 R = vec4(0.); float sel = 0.; vec4 PR = vec4(0.); float hov = 0.;
+      float best = 1e5; vec4 R = vec4(0.); float sel = 0.; vec4 PR = vec4(0.); float hov = 0.; float uAlpha = 0.;
       for (int i = 0; i < ${MAX_CARDS}; i++) {
         if (i >= uCount) break;
+        if (uA[i] < .005) continue;           // hidden panes don't exist
         vec4 rc = uRects[i];
         float d = sdRB(p - rc.xy - rc.zw * .5, rc.zw * .5, r);
-        if (d < best) { best = d; R = rc; sel = uSel[i]; PR = uPress[i]; hov = uHov[i]; }
+        if (d < best) { best = d; R = rc; sel = uSel[i]; PR = uPress[i]; hov = uHov[i]; uAlpha = uA[i]; }
       }
       vec2 c = R.xy + R.zw * .5, hb = R.zw * .5;
       float sh = sdRB(p + vec2(0., 10. * uDpr) - c, hb, r);
@@ -181,7 +188,8 @@ function pressUp(i) {
   Object.assign(press[i], { down: false, sinceUp: 0 });
   panes[i].classList.remove('held');
 }
-panes.forEach((el, i) => el.addEventListener('pointerdown', (e) => pressDown(i, e.clientX, e.clientY)));
+panes.forEach((el, i) => { if (!el.classList.contains('panel')) el.addEventListener('pointerdown', (e) => pressDown(i, e.clientX, e.clientY)); });
+const fadeOf = panes.map((el) => el.closest('.grid') || el); // whose CSS opacity the glass follows
 const hover = panes.map(() => 0);
 let hovered = -1;
 panes.forEach((el, i) => {
@@ -219,10 +227,47 @@ slider.addEventListener('keydown', (e) => {
   if (step) { e.preventDefault(); e.stopPropagation(); userBright(bright + step); }
 });
 
-const setOpen = (open) => { grid.classList.toggle('off', !open); toggle.setAttribute('aria-expanded', String(open)); };
+const setOpen = (open) => {
+  if (open) closeSection();
+  grid.classList.toggle('off', !open); toggle.setAttribute('aria-expanded', String(open));
+};
 toggle.addEventListener('click', () => setOpen(grid.classList.contains('off')));
+
+// ---------- sections: the camera flies to the object, the glass panel slides in ----------
+const panel = document.querySelector('.panel'), panelBody = panel.querySelector('.panel-body');
+const navBtns = [...document.querySelectorAll('[data-open]')];
+const tag = document.querySelector('.tag');
+let section = null, returnFocus = null;
+function openSection(name) {
+  if (!SECTIONS[name]) return;
+  if (section !== name) { panelBody.innerHTML = SECTIONS[name].html(); panelBody.scrollTop = 0; }
+  section = name;
+  setOpen(false);
+  returnFocus = document.activeElement;
+  world.focus(name);
+  panel.classList.add('open'); panel.inert = false;
+  document.body.classList.add('focused');
+  navBtns.forEach((b) => b.setAttribute('aria-current', String(b.dataset.open === name)));
+  panel.querySelector('.close').focus({ preventScroll: true });
+}
+function closeSection() {
+  if (!section) return;
+  section = null;
+  world.focus(null);
+  panel.classList.remove('open'); panel.inert = true;
+  document.body.classList.remove('focused');
+  navBtns.forEach((b) => b.setAttribute('aria-current', 'false'));
+  returnFocus?.focus?.({ preventScroll: true });
+}
+navBtns.forEach((b) => b.addEventListener('click', () => (section === b.dataset.open ? closeSection() : openSection(b.dataset.open))));
+panel.querySelector('.close').addEventListener('click', closeSection);
+world.onOpen = openSection;
+const hashOpen = location.hash.slice(1); // /#work deep-links into a section
+if (SECTIONS[hashOpen]) world.ready.then(() => openSection(hashOpen));
+
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') setOpen(grid.classList.contains('off'));
+  if (e.target.closest?.('.panel') && e.key !== 'Escape') return; // let the panel scroll with arrow keys
+  if (e.key === 'Escape') { if (section) closeSection(); else setOpen(false); }
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
     const i = order.indexOf(current) + (e.key === 'ArrowDown' ? 1 : -1);
@@ -238,6 +283,7 @@ let roomDrag = null, lastPt = null;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   const kind = world.pointerDown(e.clientX, e.clientY);
+  if (!kind && section) { closeSection(); return; }
   roomDrag = kind ? null : { x: e.clientX, y: e.clientY, panning: innerWidth < 760 };
   if (kind) canvas.style.cursor = kind === 'blinds' ? 'ns-resize' : 'grabbing';
 });
@@ -293,6 +339,7 @@ renderer.setAnimationLoop(() => {
   panes.slice(0, MAX_CARDS).forEach((el, i) => {
     const r = el.getBoundingClientRect();
     g.uRects.value[i].set(r.left * dpr, (H - r.bottom) * dpr, r.width * dpr, r.height * dpr);
+    g.uA.value[i] = +getComputedStyle(fadeOf[i]).opacity;
     g.uSel.value[i] = el.getAttribute('aria-pressed') === 'true' ? 1 : 0;
     g.uHov.value[i] = reduced ? 0 : hover[i];
     // ease the bloom: rises while held, a quick tap still swells to ~0.75 before it fades slowly
@@ -303,7 +350,10 @@ renderer.setAnimationLoop(() => {
     pr.hold += (target - pr.hold) * (1 - Math.exp(-dt * rate));
     g.uPress.value[i].set(pr.x, pr.y, reduced ? 0 : pr.hold, pr.sinceUp >= 0 && pr.sinceUp < 2 ? pr.sinceUp : -1);
   });
-  g.uAlpha.value = +getComputedStyle(grid).opacity;
+  // hover label over clickable objects
+  const h = world.hoverAt;
+  tag.classList.toggle('on', !!h);
+  if (h) { tag.textContent = h.label ? `${h.label} · all skills` : SECTIONS[h.section].tag; tag.style.left = `${h.x}px`; tag.style.top = `${h.y}px`; }
   g.uTime.value = t;
   renderer.setRenderTarget(null);
   renderer.render(glassScene, quadCam);

@@ -1,10 +1,10 @@
-// Interactive things in the room: monitor (turns on its stand, screen tilts), the desk items you can pick
-// up (keyboard, mouse, pen, pencil cup, journal), two plants whose leaves spring when brushed, and the chair.
+// Code-built props: monitor (turns on its stand, screen tilts) and the desk items you can pick
+// up (keyboard, mouse, pen, pencil cup, journal). updatePlants springs the (glTF) plants when brushed.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { DESK, WIN } from './room.js';
 import { wallpaper } from './textures.js';
-import { buildChair } from './chair.js';
+import { desktop } from './desk.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 function shadowed(o) { o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); return o; }
@@ -21,7 +21,8 @@ export function buildMonitor(scene) {
   head.position.set(0, 0.36, -0.01);
   const body = new THREE.Mesh(new RoundedBoxGeometry(0.66, 0.4, 0.022, 4, 0.008), std({ color: '#d7d2ca', metalness: 0.6, roughness: 0.35 }));
   body.position.set(0, 0.02, 0.012);
-  const walls = { day: wallpaper('day'), sunset: wallpaper('sunset'), night: wallpaper('night'), storm: wallpaper('storm') };
+  // the screen is a desktop of skill icons over a wallpaper that follows the weather
+  const walls = Object.fromEntries(['day', 'sunset', 'night', 'storm'].map((k) => [k, desktop(wallpaper(k))]));
   const screenMat = new THREE.ShaderMaterial({
     uniforms: { tA: { value: walls.day }, tB: { value: walls.day }, uMix: { value: 0 }, uBright: { value: 1 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
@@ -96,7 +97,7 @@ export function buildDeskItems(scene) {
     p.position.set(Math.cos(a) * 0.015, 0.1, Math.sin(a) * 0.015); p.rotation.set(Math.sin(a) * 0.18, 0, Math.cos(a) * 0.18);
     cupG.add(p);
   });
-  add(cupG, -0.55, -2.14, 0, 'cup');
+  add(cupG, 0.04, -2.2, 0, 'cup');
 
   // journal with an elastic band
   const jr = new THREE.Group();
@@ -108,49 +109,6 @@ export function buildDeskItems(scene) {
   add(jr, -0.3, -1.92, -0.3, 'journal');
   return items;
 }
-
-// leafy plants: every leaf hangs on its own pivot with a spring, so brushing past makes them sway
-function heartLeaf(size) {
-  const s = new THREE.Shape();
-  s.moveTo(0, 0);
-  s.bezierCurveTo(size * 0.55, size * 0.15, size * 0.6, size * 0.75, 0, size);
-  s.bezierCurveTo(-size * 0.6, size * 0.75, -size * 0.55, size * 0.15, 0, 0);
-  const g = new THREE.ShapeGeometry(s, 8);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, -Math.abs(x) * 0.5 + Math.sin((y / size) * Math.PI) * size * 0.12); } // cup + arch
-  g.computeVertexNormals();
-  return g;
-}
-export function buildPlants(scene) {
-  const leafMat = std({ color: '#3f7a3c', roughness: 0.5, side: THREE.DoubleSide });
-  const stemMat = std({ color: '#4a6a32', roughness: 0.7 });
-  const plants = [];
-  const plant = (pos, potR, potH, potCol, nLeaves, reach, leafSize) => {
-    const g = new THREE.Group(); g.position.copy(pos);
-    const pot = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [potR * 0.8, 0], [potR, potH * 0.9], [potR * 1.05, potH], [potR * 0.95, potH], [0, potH * 0.9]].map(([r, y]) => new THREE.Vector2(r, y)), 28),
-      std({ color: potCol, roughness: 0.85 }));
-    g.add(pot);
-    const leaves = [];
-    for (let i = 0; i < nLeaves; i++) {
-      const a = (i / nLeaves) * Math.PI * 2 + Math.random() * 0.5, out = reach * (0.5 + Math.random() * 0.5), up = potH + reach * (0.3 + Math.random() * 0.9);
-      const pivot = new THREE.Group(); pivot.position.y = potH * 0.95;
-      pivot.rotation.set(0, a, 0);
-      const stemCurve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, up * 0.7, out * 0.3), new THREE.Vector3(0, up - potH, out));
-      pivot.add(new THREE.Mesh(new THREE.TubeGeometry(stemCurve, 8, 0.003, 4), stemMat));
-      const leaf = new THREE.Mesh(heartLeaf(leafSize * (0.7 + Math.random() * 0.5)), leafMat);
-      leaf.position.copy(stemCurve.getPoint(1)); leaf.rotation.set(-0.9 - Math.random() * 0.5, 0, (Math.random() - 0.5) * 0.6);
-      pivot.add(leaf);
-      g.add(pivot);
-      leaves.push({ pivot, base: pivot.rotation.clone(), ax: 0, az: 0, vx: 0, vz: 0, mesh: leaf });
-    }
-    scene.add(shadowed(g));
-    plants.push({ group: g, leaves });
-  };
-  plant(new THREE.Vector3(WIN.x + 0.33, WIN.y0, -0.55), 0.07, 0.12, '#a0583a', 11, 0.22, 0.09); // on the sill
-  plant(new THREE.Vector3(-2.0, 0, 0.75), 0.17, 0.32, '#b49c7c', 16, 0.75, 0.2);              // floor, by the window
-  return plants;
-}
-
 export function updatePlants(plants, dt, t) {
   for (const p of plants) for (const l of p.leaves) {
     // damped spring + a whisper of breeze
@@ -161,10 +119,3 @@ export function updatePlants(plants, dt, t) {
   }
 }
 
-export function buildChairProp(scene) {
-  const c = buildChair();
-  c.chair.position.set(0.15, 0, -1.35);
-  c.swivel.rotation.y = Math.PI - 0.55; // turned toward the desk, at an angle like the reference
-  scene.add(c.chair);
-  return c;
-}
